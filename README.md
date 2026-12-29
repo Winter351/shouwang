@@ -68,3 +68,74 @@
 后来想：不一定只针对老人小孩，朋友共享也挺好。也不用 Docker 那么复杂，不注册不部署，填房间码就能用，别人复制改改就能用。
 
 然后做了个梦，醒来 App 就出来了。
+
+---
+
+# Shouwang (守望)
+
+I had a dream, and when I woke up, the app was there.
+
+In the dream, an elderly person got lost, their phone ran out of battery, and no one could find them. I woke up thinking: what if the phone sent its location by itself, and the main phone could just open and see where the other phone is? So Shouwang was born.
+
+A location sharing app for elderly parents, kids, family and friends. No registration, no server to deploy, no database to configure. Just enter the same room code and it works. Copy it, tweak it, make it yours.
+
+## Why
+
+Existing location sharing apps either require accounts, or require the elderly person to open the app and tap things. They can't do that.
+
+Shouwang is simple:
+
+- The sub phone (elderly/kid) is set up once, then never touched again
+- Runs in background, starts on boot, keeps sending even if the app is closed
+- The main phone (family) opens and sees location and track
+- Sends every 30 minutes normally, easy on battery
+- Below 5% battery, sends every 1% drop, so the last location before shutdown is kept
+
+## Features
+
+- Main / Sub switch in one app
+  - Sub: large text, minimal UI for elderly
+  - Main: full UI with location, track and map
+- Room code (4+ characters, same for family, e.g. last 4 digits of phone number)
+- Background service + boot autostart
+- Built-in map, zoom and drag, live location
+- Multiple members in one room
+- Geofence: leave/arrive notifications
+- SOS button
+- In-room chat
+- Low battery mode: below 5%, send every 1%
+
+## Usage
+
+1. Install Shouwang on both phones
+2. Enter the same room code and a name, tap Join Room
+3. Sub phone: select Sub, tap Start Sharing, done forever
+4. Main phone: select Main, opens to live location, refreshes every 30s
+
+## Tech
+
+- Android native shell + WebView single page, no Gradle, `build.sh` builds directly
+- Location and chat go through public channel [ntfy.sh](https://ntfy.sh), no server needed
+- Room code is the key, anyone who knows it can see the location, don't use a simple one
+- Map via OpenStreetMap embed
+
+## Make it yours
+
+- Rename: `app/AndroidManifest.xml` label and `app/res/values/strings.xml`
+- Change channel: search `ntfy.sh/shouwang-` in code, use your own prefix or server
+- Change interval: location interval in `LocationService.java` (default 30 min)
+- Build: `./build.sh`, needs JDK 17 and Android SDK 34
+
+## Notes
+
+- Grant location permission, choose Always Allow for background
+- Some phones kill background apps, whitelist Shouwang in battery settings and allow autostart
+- Public channel may be unstable in some regions, switch to your own server if needed
+
+## Origin
+
+I had this idea last year: Docker deployment, main and sub accounts, for elderly people getting lost. Main opens and sees sub location. Sub below 5% battery sends every 1%.
+
+Later I thought: not just for elderly and kids, friends sharing is nice too. And no need for Docker complexity. No registration, no deployment, room code only. Copy, tweak, use.
+
+Then I had a dream, and when I woke up, the app was there.
