@@ -1,0 +1,193 @@
+<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>守望</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:sans-serif;background:linear-gradient(160deg,#0f2027,#203a43,#2c5364);color:#eee;padding:16px 16px 90px}
+h1{margin:8px 0;font-size:28px}.sub{color:#999;font-size:13px;margin-bottom:16px}
+.card{background:rgba(255,255,255,.08);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.15);border-radius:20px;padding:20px;margin:14px 0;line-height:1.8;box-shadow:0 8px 24px rgba(0,0,0,.3)}
+.card h3{margin:0 0 12px;font-size:18px}
+button{padding:12px 20px;border:0;border-radius:12px;background:#333;color:#fff;font-size:16px;margin:4px}
+button.on{background:#c62828}button.primary{background:#1565c0}
+input{padding:13px;border-radius:12px;border:1px solid #444;background:#222;color:#fff;width:100%;margin:6px 0;font-size:16px}
+.note{color:#999;font-size:13px;line-height:1.6}
+.tabs{position:fixed;left:12px;right:12px;bottom:12px;display:flex;background:rgba(20,20,30,.85);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.15);border-radius:24px;padding:8px;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+.tabs button{flex:1;background:transparent;color:#aaa;border-radius:18px;padding:12px 0}
+.tabs button.on{background:#c62828;color:#fff}
+.page{display:none}.page.show{display:block}
+.sos{width:100%;background:#c62828;font-size:22px;padding:20px;border-radius:16px}
+a{color:#8cf}
+</style></head>
+<body><h1>🛡️ 守望</h1><div class="sub">家人位置共享 · 0.0.0.16</div>
+
+<div id="page-room" class="page show">
+<div class="card"><h3>🏠 房间</h3>
+<button id="btnMain" onclick="setRole('main')">主号（看位置）</button>
+<button id="btnSub" onclick="setRole('sub')">小号（发位置）</button>
+<input id="room" placeholder="房间码（四位以上，家人填同一个）">
+<input id="name" placeholder="名字，比如：爸爸">
+<div class="note">备注：联系输入xxxx方便好记，比如手机号后四位、生日。房间码一样就能互看。</div>
+<button class="primary" onclick="joinRoom()" style="width:100%">加入房间</button>
+<div id="joinBox" class="note"></div>
+</div>
+<div id="box"></div>
+<div class="card"><h3>🗺️ 地图</h3>
+<iframe id="mapFrame" style="width:100%;height:320px;border:0;border-radius:12px" src="https://www.openstreetmap.org/export/embed.html?bbox=116.3,39.8,116.5,40.0&layer=mapnik"></iframe>
+<div class="note">可放大缩小拖动，家人位置更新后自动居中</div></div>
+<div class="card"><button class="sos" onclick="sos()">🆘 SOS求助</button><div id="sosBox"></div></div>
+</div>
+
+<div id="page-fence" class="page">
+<div class="card"><h3>⭕ 电子围栏</h3>
+<input id="fenceKm" placeholder="半径公里，比如2">
+<button class="primary" onclick="setFence()">以当前位置为中心</button>
+<div id="fenceBox" class="note">还没设围栏</div>
+<div class="note">离开/回到围栏会自动发通知到聊天。</div></div>
+</div>
+
+<div id="page-chat" class="page">
+<div class="card"><h3>💬 聊天</h3>
+<div id="chat" style="max-height:320px;overflow:auto;line-height:2"></div>
+<input id="msg" placeholder="发消息">
+<button class="primary" onclick="sendMsg()">发送</button>
+<button onclick="loadChat()">刷新</button></div>
+</div>
+
+<div id="page-set" class="page">
+<div class="card"><h3>⚙️ 设置</h3>
+<div class="note">小号：设一次房间码和名字，点开始共享，以后开机自动后台发送，不用再管。<br>
+主号：打开自动显示小号位置。<br>
+电量5%以下，每掉1%发送一次位置。<br>
+不用注册、不用部署服务器。</div></div>
+</div>
+
+<div class="tabs">
+<button id="tab-room" class="on" onclick="show('room')">🏠 房间</button>
+<button id="tab-fence" onclick="show('fence')">⭕ 围栏</button>
+<button id="tab-chat" onclick="show('chat')">💬 聊天</button>
+<button id="tab-set" onclick="show('set')">⚙️ 设置</button>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+let role=localStorage.role||"main";
+$("#room").value=localStorage.room||"";
+$("#name").value=localStorage.name||"";
+function setRole(r){role=r;localStorage.role=r;render();
+  document.body.style.fontSize=r==="sub"?"20px":"16px";
+  document.querySelector(".tabs").style.display=r==="sub"?"none":"flex";
+}
+function save(){localStorage.room=$("#room").value;localStorage.name=$("#name").value;}
+let lastBattery=100;
+window.onLocation=(lat,lng,acc,bat)=>{
+  const low=bat<=5&&bat<lastBattery;
+  lastBattery=bat;
+  $("#box").innerHTML='<div class="card">📍 '+lat.toFixed(6)+', '+lng.toFixed(6)
+    +'<br>精度 '+Math.round(acc)+' 米 · 电量 '+bat+'%'
+    +(low?'<br>⚠️ 低电量位置已发送':'')
+    +'<br><a style="color:#8cf" href="https://uri.amap.com/marker?position='+lng+','+lat+'">在地图打开</a></div>';
+  const room=$("#room").value.trim();
+  if(room&&role==="sub"){
+    fetch("https://ntfy.sh/shouwang-"+room,{method:"POST",
+      body:JSON.stringify({name:$("#name").value||"家人",lat,lng,acc,bat,ts:Date.now()})}).catch(()=>{});
+  }
+};
+function render(){
+  $("#btnMain").className=role==="main"?"on":"";
+  $("#btnSub").className=role==="sub"?"on":"";
+  save();
+  if(role==="sub"){
+    $("#box").innerHTML='<div class="card">小号模式：后台发送位置<br>电量5%以下每掉1%发送一次</div>'
+      +'<button onclick="start()">开始共享</button><button onclick="stop()">停止</button>';
+  }else{
+    $("#box").innerHTML='<div class="card">主号模式：查看家人位置</div>'
+      +'<button onclick="watch()">查看家人</button><div id="family"></div>';
+  }
+}
+function start(){save();if(window.AndroidBridge){AndroidBridge.startLocation();if(role==="sub")AndroidBridge.startService($("#room").value.trim(),$("#name").value||"家人");}}
+function stop(){if(window.AndroidBridge){AndroidBridge.stopLocation();AndroidBridge.stopService();}}
+async function watch(){
+  save();const room=$("#room").value.trim();
+  if(!room){$("#family").innerHTML="先填房间码";return;}
+  $("#family").innerHTML="加载中…";
+  try{
+    const r=await fetch("https://ntfy.sh/shouwang-"+room+"/json?poll=1&since=24h");
+    const txt=await r.text();
+    const lines=txt.trim().split("\n").filter(Boolean);
+    let last=null;const track=[];const members={};
+    lines.forEach(l=>{try{const m=JSON.parse(l);
+      if(m.event==="message"){last=JSON.parse(m.message);track.push(last);members[last.name]=last;}}catch(e){}});
+    $("#family").innerHTML=Object.values(members).map(m=>'<div class="card">📍 '+m.name+'<br>'+m.lat.toFixed(6)+', '+m.lng.toFixed(6)+'<br>电量 '+m.bat+'% · '+new Date(m.ts).toLocaleTimeString()+'<br><a href="https://uri.amap.com/marker?position='+m.lng+','+m.lat+'">在地图打开</a></div>').join("")+(last?'<div class="card">轨迹 '+track.length+' 个点</div>':"")
+      ||"还没收到位置";
+    if(last)$("#mapFrame").src="https://www.openstreetmap.org/export/embed.html?bbox="+(last.lng-0.02)+","+(last.lat-0.02)+","+(last.lng+0.02)+","+(last.lat+0.02)+"&layer=mapnik&marker="+last.lat+","+last.lng;
+  }catch(e){$("#family").innerHTML="加载失败";}
+}
+async function sendMsg(){
+  save();const room=$("#room").value.trim();const text=$("#msg").value.trim();
+  if(!room||!text)return;
+  await fetch("https://ntfy.sh/shouwang-"+room+"-chat",{method:"POST",
+    body:JSON.stringify({name:$("#name").value||"家人",text,ts:Date.now()})}).catch(()=>{});
+  $("#msg").value="";loadChat();
+}
+async function loadChat(){
+  const room=$("#room").value.trim();if(!room)return;
+  try{
+    const r=await fetch("https://ntfy.sh/shouwang-"+room+"-chat/json?poll=1&since=24h");
+    const lines=(await r.text()).trim().split("\n").filter(Boolean);
+    const msgs=[];
+    lines.forEach(l=>{try{const m=JSON.parse(l);
+      if(m.event==="message")msgs.push(JSON.parse(m.message));}catch(e){}});
+    $("#chat").innerHTML=msgs.map(m=>'<div>'+m.name+'：'+m.text+'</div>').join("")||"暂无消息";
+  }catch(e){$("#chat").innerHTML="加载失败";}
+}
+let myLat=0,myLng=0;
+const _ol=window.onLocation;
+window.onLocation=(lat,lng,acc,bat)=>{myLat=lat;myLng=lng;_ol(lat,lng,acc,bat);checkFence(lat,lng);};
+async function sos(){
+  save();const room=$("#room").value.trim();if(!room)return;
+  await fetch("https://ntfy.sh/shouwang-"+room+"-chat",{method:"POST",
+    body:JSON.stringify({name:$("#name").value||"家人",text:"🆘 SOS求助！位置 "+myLat.toFixed(6)+","+myLng.toFixed(6),ts:Date.now()})}).catch(()=>{});
+  $("#sosBox").innerHTML="已发送求助";
+}
+function setFence(){
+  const km=parseFloat($("#fenceKm").value)||2;
+  localStorage.fence=JSON.stringify({lat:myLat,lng:myLng,km});
+  $("#fenceBox").innerHTML="围栏已设：半径 "+km+" 公里";
+}
+function dist(a,b,c,d){
+  const R=6371,r=Math.PI/180;
+  const x=(c-a)*r,y=(d-b)*r;
+  const h=Math.sin(x/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin(y/2)**2;
+  return 2*R*Math.asin(Math.sqrt(h));
+}
+let wasHome=null;
+async function checkFence(lat,lng){
+  const f=localStorage.fence?JSON.parse(localStorage.fence):null;
+  if(!f||!f.lat)return;
+  const home=dist(lat,lng,f.lat,f.lng)<=f.km;
+  if(wasHome!==null&&home!==wasHome){
+    const room=$("#room").value.trim();
+    if(room)await fetch("https://ntfy.sh/shouwang-"+room+"-chat",{method:"POST",
+      body:JSON.stringify({name:$("#name").value||"家人",text:home?"🏠 已到家":"🚶 已离家",ts:Date.now()})}).catch(()=>{});
+  }
+  wasHome=home;
+  $("#fenceBox").innerHTML=home?"🏠 在围栏内":"🚶 在围栏外";
+}
+function show(id){
+  ["room","fence","chat","set"].forEach(k=>{
+    $("#page-"+k).className="page"+(k===id?" show":"");
+    $("#tab-"+k).className=k===id?"on":"";
+  });
+  if(id==="chat")loadChat();
+}
+function joinRoom(){
+  const room=$("#room").value.trim();
+  if(room.length<4){$("#joinBox").innerHTML="⚠️ 房间码至少四位";return;}
+  save();
+  $("#joinBox").innerHTML="✅ 已加入房间 "+room;
+  if(role==="main")watch();loadChat();
+}
+function back(){show("room");}
+render();setRole(role);
+if(role==="main"){watch();setInterval(watch,30000);}
+if(role==="sub"&&localStorage.room)start();
+loadChat();setInterval(loadChat,30000);
+</script></body></html>
